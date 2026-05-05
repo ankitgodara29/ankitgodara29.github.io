@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>String Search Algorithms Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .char-box {
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #e2e8f0;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            border-radius: 4px;
+        }
+        .match { background-color: #4ade80; border-color: #22c55e; color: white; }
+        .mismatch { background-color: #f87171; border-color: #ef4444; color: white; }
+        .highlight { background-color: #60a5fa; border-color: #3b82f6; color: white; }
+        .comparing { border-color: #facc15; border-width: 4px; }
+        .tab-active { border-bottom: 3px solid #3b82f6; color: #3b82f6; }
+        pre { background: #1e293b; color: #f8fafc; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen p-4 md:p-8">
+    <div class="max-w-5xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden" id="app">
+        <!-- Header -->
+        <div class="p-6 bg-slate-900 text-white">
+            <h1 class="text-3xl font-bold">String Searching Algorithms</h1>
+            <p class="text-slate-400 mt-2">Interactive visualization of KMP, Boyer-Moore, and Rabin-Karp.</p>
+        </div>
+
+        <!-- Inputs -->
+        <div class="p-6 border-b border-slate-200 bg-slate-100 flex flex-wrap gap-4 items-end">
+            <div class="flex-1 min-w-[200px]">
+                <label class="block text-sm font-semibold text-slate-700 mb-1">Text (Haystack)</label>
+                <input type="text" id="inputText" value="ABABDABACDABABCABAB" 
+                    class="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <div class="flex-1 min-w-[200px]">
+                <label class="block text-sm font-semibold text-slate-700 mb-1">Pattern (Needle)</label>
+                <input type="text" id="inputPattern" value="ABABCABAB" 
+                    class="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+            <button onclick="resetSimulation()" class="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 transition">
+                Reset & Visualize
+            </button>
+        </div>
+
+        <!-- Tabs Navigation -->
+        <div class="flex border-b border-slate-200">
+            <button onclick="switchTab('kmp')" id="tab-kmp" class="flex-1 py-4 text-center font-bold tab-active">KMP</button>
+            <button onclick="switchTab('bm')" id="tab-bm" class="flex-1 py-4 text-center font-bold">Boyer-Moore</button>
+            <button onclick="switchTab('rk')" id="tab-rk" class="flex-1 py-4 text-center font-bold">Rabin-Karp</button>
+        </div>
+
+        <!-- Content -->
+        <div class="p-6">
+            <!-- Visualization Canvas -->
+            <div class="mb-8">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 id="alg-title" class="text-xl font-bold text-slate-800">Knuth-Morris-Pratt (KMP)</h3>
+                    <div class="flex gap-2">
+                        <button onclick="stepPrev()" class="px-3 py-1 bg-slate-200 rounded disabled:opacity-50" id="btnPrev">Back</button>
+                        <button onclick="stepNext()" class="px-4 py-1 bg-blue-600 text-white rounded disabled:opacity-50" id="btnNext">Step Next</button>
+                        <button onclick="toggleAuto()" class="px-4 py-1 bg-slate-800 text-white rounded" id="btnAuto">Auto Play</button>
+                    </div>
+                </div>
+
+                <div id="visualizer-container" class="overflow-x-auto py-4 min-h-[200px]">
+                    <!-- Dynamic grid of characters -->
+                    <div id="text-row" class="flex gap-1 mb-4"></div>
+                    <div id="pattern-row" class="flex gap-1 relative"></div>
+                </div>
+
+                <div id="status-msg" class="p-4 bg-blue-50 border-l-4 border-blue-500 text-blue-800 mb-4">
+                    Ready to start simulation.
+                </div>
+            </div>
+
+            <!-- Preprocessing Info -->
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <h4 class="font-bold mb-2 text-slate-700" id="extra-info-title">Preprocessing Data</h4>
+                    <div id="extra-info-content" class="text-sm"></div>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <h4 class="font-bold mb-2 text-slate-700">Algorithm Logic</h4>
+                    <p id="alg-desc" class="text-sm text-slate-600 italic"></p>
+                </div>
+            </div>
+            
+            <!-- Code Reference -->
+            <div class="mt-8">
+                <h4 class="font-bold mb-2 text-slate-700">Python Implementation</h4>
+                <pre id="code-snippet"></pre>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentTab = 'kmp';
+        let steps = [];
+        let currentStepIdx = -1;
+        let isAutoPlaying = false;
+        let autoPlayTimer = null;
+
+        const codeDict = {
+            kmp: `def kmp_search(text, pattern):
+    n, m = len(text), len(pattern)
+    lps = compute_lps(pattern) # Longest Prefix Suffix
+    i = j = 0
+    while i < n:
+        if pattern[j] == text[i]:
+            i += 1; j += 1
+        if j == m:
+            return i - j # Match found
+            j = lps[j-1]
+        elif i < n and pattern[j] != text[i]:
+            if j != 0: j = lps[j-1]
+            else: i += 1`,
+            bm: `def boyer_moore(text, pattern):
+    n, m = len(text), len(pattern)
+    bad_char = {c: m - i - 1 for i, c in enumerate(pattern[:-1])}
+    s = 0
+    while s <= n - m:
+        j = m - 1
+        while j >= 0 and pattern[j] == text[s + j]:
+            j -= 1
+        if j < 0:
+            return s # Match found
+            s += 1
+        else:
+            s += max(1, j - bad_char.get(text[s + j], -1))`,
+            rk: `def rabin_karp(text, pattern):
+    d, q = 256, 101 # Alphabet size and prime
+    n, m = len(text), len(pattern)
+    p = t = 0 # Hash values
+    h = pow(d, m-1) % q
+    for i in range(m):
+        p = (d * p + ord(pattern[i])) % q
+        t = (d * t + ord(text[i])) % q
+    for s in range(n - m + 1):
+        if p == t:
+            if text[s:s+m] == pattern: return s
+        if s < n - m:
+            t = (d*(t - ord(text[s])*h) + ord(text[s+m])) % q
+    return -1`
+        };
+
+        const descDict = {
+            kmp: "Uses the 'Longest Prefix which is also a Suffix' (LPS) array to avoid re-matching characters that are already known to match.",
+            bm: "Heuristic-based approach. Scans the pattern from right-to-left. Uses the 'Bad Character Rule' to skip large sections of text.",
+            rk: "Uses a rolling hash to quickly filter out mismatches. If hashes match, it performs a character-by-character check (handles collisions)."
+        };
+
+        function switchTab(tab) {
+            currentTab = tab;
+            ['kmp', 'bm', 'rk'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.remove('tab-active');
+            });
+            document.getElementById(`tab-${tab}`).classList.add('tab-active');
+            
+            const titles = { kmp: 'Knuth-Morris-Pratt (KMP)', bm: 'Boyer-Moore (Bad Char Rule)', rk: 'Rabin-Karp (Rolling Hash)' };
+            document.getElementById('alg-title').innerText = titles[tab];
+            document.getElementById('alg-desc').innerText = descDict[tab];
+            document.getElementById('code-snippet').textContent = codeDict[tab];
+            
+            resetSimulation();
+        }
+
+        function resetSimulation() {
+            stopAuto();
+            const text = document.getElementById('inputText').value;
+            const pattern = document.getElementById('inputPattern').value;
+            
+            steps = [];
+            currentStepIdx = -1;
+            
+            if (currentTab === 'kmp') generateKMPSteps(text, pattern);
+            else if (currentTab === 'bm') generateBMSteps(text, pattern);
+            else if (currentTab === 'rk') generateRKSteps(text, pattern);
+            
+            renderBase(text, pattern);
+            updateUI();
+            
+            // Show first step automatically
+            stepNext();
+        }
+
+        function renderBase(text, pattern) {
+            const textRow = document.getElementById('text-row');
+            const patternRow = document.getElementById('pattern-row');
+            textRow.innerHTML = '';
+            patternRow.innerHTML = '';
+            
+            text.split('').forEach((char, i) => {
+                const div = document.createElement('div');
+                div.className = 'char-box';
+                div.id = `text-${i}`;
+                div.innerText = char;
+                textRow.appendChild(div);
+            });
+
+            pattern.split('').forEach((char, i) => {
+                const div = document.createElement('div');
+                div.className = 'char-box';
+                div.id = `pattern-${i}`;
+                div.innerText = char;
+                patternRow.appendChild(div);
+            });
+        }
+
+        function updateUI() {
+            const step = steps[currentStepIdx];
+            if (!step) return;
+
+            // Reset all colors
+            document.querySelectorAll('.char-box').forEach(el => {
+                el.className = 'char-box';
+            });
+
+            // Set current shift of pattern
+            const patternRow = document.getElementById('pattern-row');
+            patternRow.style.left = `${step.shift * 44}px`; // 40px width + 4px gap
+
+            // Highlight comparisons
+            step.comparisons.forEach(c => {
+                const textEl = document.getElementById(`text-${c.textIdx}`);
+                const patEl = document.getElementById(`pattern-${c.patIdx}`);
+                if (textEl) textEl.classList.add(c.status);
+                if (patEl) patEl.classList.add(c.status);
+                
+                if (c.active) {
+                    if (textEl) textEl.classList.add('comparing');
+                    if (patEl) patEl.classList.add('comparing');
+                }
+            });
+
+            document.getElementById('status-msg').innerText = step.msg;
+            document.getElementById('btnPrev').disabled = currentStepIdx <= 0;
+            document.getElementById('btnNext').disabled = currentStepIdx >= steps.length - 1;
+            
+            // Update Extra Info
+            const extraContent = document.getElementById('extra-info-content');
+            if (currentTab === 'kmp') {
+                document.getElementById('extra-info-title').innerText = "LPS Array (Longest Prefix Suffix)";
+                extraContent.innerHTML = `<div class="font-mono text-lg bg-white p-2 rounded border">[${step.lps.join(', ')}]</div>`;
+            } else if (currentTab === 'bm') {
+                document.getElementById('extra-info-title').innerText = "Bad Character Map";
+                let mapHtml = '<div class="grid grid-cols-4 gap-2">';
+                for (let char in step.badChar) {
+                    mapHtml += `<div class="bg-white p-1 border rounded text-center"><b>${char}</b>: ${step.badChar[char]}</div>`;
+                }
+                mapHtml += '</div>';
+                extraContent.innerHTML = mapHtml;
+            } else if (currentTab === 'rk') {
+                document.getElementById('extra-info-title').innerText = "Hash Values (mod 101)";
+                extraContent.innerHTML = `
+                    <div class="space-y-1">
+                        <div>Pattern Hash: <span class="font-bold text-blue-600">${step.pHash}</span></div>
+                        <div>Current Window Hash: <span class="font-bold text-orange-600">${step.tHash}</span></div>
+                    </div>`;
+            }
+        }
+
+        // --- ALGORITHM GENERATORS ---
+
+        function generateKMPSteps(text, pattern) {
+            const m = pattern.length;
+            const n = text.length;
+            const lps = new Array(m).fill(0);
+            
+            // Preprocess LPS
+            let len = 0;
+            let i = 1;
+            while (i < m) {
+                if (pattern[i] === pattern[len]) {
+                    len++;
+                    lps[i] = len;
+                    i++;
+                } else {
+                    if (len !== 0) len = lps[len - 1];
+                    else { lps[i] = 0; i++; }
+                }
+            }
+
+            // Search
+            let ti = 0;
+            let pi = 0;
+            while (ti < n) {
+                const currentComps = [];
+                for (let k = 0; k < pi; k++) {
+                    currentComps.push({ textIdx: ti - pi + k, patIdx: k, status: 'match' });
+                }
+
+                if (pattern[pi] === text[ti]) {
+                    currentComps.push({ textIdx: ti, patIdx: pi, status: 'match', active: true });
+                    steps.push({
+                        shift: ti - pi,
+                        comparisons: [...currentComps],
+                        msg: `Match at pattern index ${pi}. Moving forward.`,
+                        lps: lps
+                    });
+                    ti++;
+                    pi++;
+                } else {
+                    currentComps.push({ textIdx: ti, patIdx: pi, status: 'mismatch', active: true });
+                    steps.push({
+                        shift: ti - pi,
+                        comparisons: [...currentComps],
+                        msg: `Mismatch! Pattern[${pi}]('${pattern[pi]}') != Text[${ti}]('${text[ti]}').`,
+                        lps: lps
+                    });
+                    
+                    if (pi !== 0) {
+                        pi = lps[pi - 1];
+                        steps.push({
+                            shift: ti - pi,
+                            comparisons: [],
+                            msg: `KMP: Sliding pattern to LPS[${pi}] index.`,
+                            lps: lps
+                        });
+                    } else {
+                        ti++;
+                        steps.push({
+                            shift: ti,
+                            comparisons: [],
+                            msg: `No prefix match, sliding text index forward.`,
+                            lps: lps
+                        });
+                    }
+                }
+
+                if (pi === m) {
+                    steps.push({
+                        shift: ti - pi,
+                        comparisons: currentComps.map(c => ({...c, status: 'match'})),
+                        msg: `FULL MATCH FOUND at index ${ti - pi}!`,
+                        lps: lps
+                    });
+                    pi = lps[pi - 1];
+                }
+            }
+        }
+
+        function generateBMSteps(text, pattern) {
+            const m = pattern.length;
+            const n = text.length;
+            const badChar = {};
+            for (let i = 0; i < m; i++) badChar[pattern[i]] = i;
+
+            let s = 0;
+            while (s <= (n - m)) {
+                let j = m - 1;
+                const currentComps = [];
+
+                while (j >= 0) {
+                    if (pattern[j] === text[s + j]) {
+                        currentComps.push({ textIdx: s + j, patIdx: j, status: 'match', active: (j === m - 1) });
+                        steps.push({
+                            shift: s,
+                            comparisons: [...currentComps],
+                            msg: `Scanning Right-to-Left: Match at index ${j}`,
+                            badChar: badChar
+                        });
+                        j--;
+                    } else {
+                        currentComps.push({ textIdx: s + j, patIdx: j, status: 'mismatch', active: true });
+                        const bcVal = badChar[text[s + j]] !== undefined ? badChar[text[s + j]] : -1;
+                        const skip = Math.max(1, j - bcVal);
+                        
+                        steps.push({
+                            shift: s,
+                            comparisons: [...currentComps],
+                            msg: `Mismatch at ${j}. Bad char '${text[s+j]}' shifts pattern by ${skip}.`,
+                            badChar: badChar
+                        });
+                        s += skip;
+                        break;
+                    }
+                }
+
+                if (j < 0) {
+                    steps.push({
+                        shift: s,
+                        comparisons: currentComps.map(c => ({...c, status: 'match'})),
+                        msg: `FULL MATCH FOUND at index ${s}!`,
+                        badChar: badChar
+                    });
+                    s += (s + m < n) ? m - (badChar[text[s + m]] !== undefined ? badChar[text[s + m]] : -1) : 1;
+                }
+            }
+        }
+
+        function generateRKSteps(text, pattern) {
+            const d = 256;
+            const q = 101;
+            const m = pattern.length;
+            const n = text.length;
+            let p = 0;
+            let t = 0;
+            let h = 1;
+
+            for (let i = 0; i < m - 1; i++) h = (h * d) % q;
+
+            for (let i = 0; i < m; i++) {
+                p = (d * p + pattern.charCodeAt(i)) % q;
+                t = (d * t + text.charCodeAt(i)) % q;
+            }
+
+            for (let s = 0; s <= n - m; s++) {
+                const currentComps = [];
+                // Visualizing the window
+                for (let k = 0; k < m; k++) {
+                    currentComps.push({ textIdx: s + k, patIdx: k, status: 'highlight' });
+                }
+
+                steps.push({
+                    shift: s,
+                    comparisons: [...currentComps],
+                    msg: `Comparing Hashes. Pattern: ${p}, Window: ${t}`,
+                    pHash: p, tHash: t
+                });
+
+                if (p === t) {
+                    steps.push({
+                        shift: s,
+                        comparisons: [...currentComps],
+                        msg: `Hashes match! Verifying characters...`,
+                        pHash: p, tHash: t
+                    });
+                    
+                    let match = true;
+                    for (let j = 0; j < m; j++) {
+                        if (text[s+j] !== pattern[j]) {
+                            match = false;
+                            steps.push({
+                                shift: s,
+                                comparisons: [{ textIdx: s+j, patIdx: j, status: 'mismatch', active: true }],
+                                msg: `Spurious Hit: Hashes matched but characters differed.`,
+                                pHash: p, tHash: t
+                            });
+                            break;
+                        }
+                    }
+                    if (match) {
+                        steps.push({
+                            shift: s,
+                            comparisons: currentComps.map(c => ({...c, status: 'match'})),
+                            msg: `FULL MATCH FOUND at index ${s}!`,
+                            pHash: p, tHash: t
+                        });
+                    }
+                }
+
+                if (s < n - m) {
+                    t = (d * (t - text.charCodeAt(s) * h) + text.charCodeAt(s + m)) % q;
+                    if (t < 0) t = t + q;
+                }
+            }
+        }
+
+        // --- CONTROLS ---
+
+        function stepNext() {
+            if (currentStepIdx < steps.length - 1) {
+                currentStepIdx++;
+                updateUI();
+            } else {
+                stopAuto();
+            }
+        }
+
+        function stepPrev() {
+            if (currentStepIdx > 0) {
+                currentStepIdx--;
+                updateUI();
+            }
+        }
+
+        function toggleAuto() {
+            if (isAutoPlaying) stopAuto();
+            else startAuto();
+        }
+
+        function startAuto() {
+            isAutoPlaying = true;
+            document.getElementById('btnAuto').innerText = 'Stop';
+            document.getElementById('btnAuto').classList.replace('bg-slate-800', 'bg-red-600');
+            autoPlayTimer = setInterval(stepNext, 800);
+        }
+
+        function stopAuto() {
+            isAutoPlaying = false;
+            document.getElementById('btnAuto').innerText = 'Auto Play';
+            document.getElementById('btnAuto').classList.replace('bg-red-600', 'bg-slate-800');
+            clearInterval(autoPlayTimer);
+        }
+
+        // Initialize
+        window.onload = () => switchTab('kmp');
+    </script>
+</body>
+</html>
